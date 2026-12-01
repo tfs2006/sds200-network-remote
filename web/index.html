@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SDS200 Network Remote</title>
+<style>
+  /* Same look as the SDS100/SDS200 USB remote: a dark radio face, a
+     bright LCD screen, chunky tactile keys, amber accents. Text stays
+     large and high contrast. This page is the network edition for the
+     SDS200 only. It talks to a small bridge program on your computer,
+     which talks to the radio over its Ethernet port. The bridge also
+     brings the radio's live audio into this page. */
+  :root{
+    --bg:#101216; --fg:#f4f4f4; --muted:#c9cdd6; --surface:#1b1e24;
+    --surface2:#23272f; --border:#454b56; --accent:#ffb000; --accent-fg:#181200;
+    --warn:#ff7a7a; --ok:#7dff9e; --hl:#3a2f00;
+    --lcd-bg:#04120a; --lcd-fg:#d9ffd9; --lcd-glow:rgba(120,255,140,.16);
+    --key-bg:#2a2e36; --key-bg2:#1a1d22; --key-fg:#ffffff; --key-border:#565d68;
+    --base:19px; --mirror:26px; --btn:20px; --key:80px;
+  }
+  *{ box-sizing:border-box; }
+  body{
+    margin:0; background:var(--bg); color:var(--fg);
+    font-family:"Atkinson Hyperlegible", Verdana, Arial, sans-serif;
+    font-size:var(--base); line-height:1.5; letter-spacing:0.12em; word-spacing:0.16em;
+  }
+  .wrap{ max-width:760px; margin:0 auto; padding:12px 14px 48px; }
+  @media (min-width:1000px){
+    .wrap{ max-width:1180px; }
+    .keypad{ grid-template-columns:repeat(6, 1fr); max-width:none; gap:8px; }
+    .keypad button{ min-height:48px; height:48px; }
+    .keypad button .k-num{ font-size:calc(var(--btn) + 4px); }
+    .keypad button.soft{ height:48px; }
+    .keypad button.fn{ height:48px; }
+    h2{ margin:8px 0 4px; }
+    h1{ font-size:calc(var(--base) + 4px); margin:4px 0 2px; }
+    .row button{ min-height:36px; padding:6px 12px; font-size:17px; }
+    .device{ padding:10px 16px 14px; margin-top:6px; }
+    .note{ font-size:calc(var(--base) - 3px); margin:6px 0; }
+    .status{ padding:6px 14px; margin:6px 0; }
+    .mirror{ padding:10px 14px; margin:8px 0; font-size:24px; }
+    .keypad{ margin:8px 0; }
+    .volrow .vbtn{ width:52px; height:52px; font-size:24px; }
+    .volrow input[type="range"]{ height:40px; }
+    .title-row{ display:flex; align-items:center; gap:12px; }
+    .title-row h1{ flex:0 0 auto; }
+    .title-row .status{ flex:1; text-align:right; margin:0; padding:4px 10px; font-size:18px; }
+    .sr-desk{ position:absolute!important; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  }
+  .device{
+    background:linear-gradient(180deg, var(--surface2), var(--surface));
+    border:2px solid var(--border); border-radius:22px;
+    padding:16px 16px 20px; margin-top:10px;
+    box-shadow:0 10px 30px rgba(0,0,0,.45);
+  }
+  h1{ font-size:calc(var(--base) + 10px); line-height:1.2; margin:6px 0 2px; letter-spacing:.06em; }
+  h1 .brand{ color:var(--accent); }
+  h2{ font-size:calc(var(--base) + 4px); margin:26px 0 8px; }
+  p{ margin:8px 0; }
+  .row{ display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  button{
+    font-family:inherit; font-size:var(--btn); font-weight:700;
+    color:var(--key-fg); background:linear-gradient(180deg, var(--key-bg), var(--key-bg2));
+    border:2px solid var(--key-border);
+    border-radius:12px; padding:12px 18px; min-height:48px; min-width:48px;
+    cursor:pointer; touch-action:manipulation;
+    box-shadow:0 3px 0 rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.18);
+  }
+  button:active{ transform:translateY(2px); box-shadow:0 1px 0 rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.12); }
+  button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible, summary:focus-visible{
+    outline:4px solid var(--accent); outline-offset:2px;
+  }
+  button.primary{ background:var(--accent); color:var(--accent-fg); border-color:var(--accent); box-shadow:0 3px 0 rgba(0,0,0,.5); }
+  button[aria-pressed="true"]{ background:var(--hl); color:var(--fg); }
+  button:disabled{ opacity:0.45; cursor:default; }
+  input[type="text"]{
+    font-family:inherit; font-size:var(--btn); font-weight:700;
+    color:var(--key-fg); background:var(--surface2);
+    border:2px solid var(--key-border); border-radius:12px; padding:10px 12px; min-height:48px;
+    width:220px;
+  }
+  .status{ font-size:calc(var(--base) + 2px); font-weight:700; padding:12px 14px;
+    border:2px solid var(--border); border-radius:14px; background:var(--surface); margin:10px 0; }
+  .status.ok{ color:var(--ok); } .status.bad{ color:var(--warn); }
+  .status .step{ color:var(--muted); font-weight:400; display:block; font-size:var(--base); }
+  /* LCD screen: dark glass, bright text, soft glow, like the radio display.
+     Monospace, because the radio screen is a character grid. The SDS200
+     panel is 480 pixels wide, so lines wrap at 30 columns. */
+  .mirror{
+    border:2px solid var(--border); border-radius:14px;
+    background:var(--lcd-bg); color:var(--lcd-fg);
+    background-image:repeating-linear-gradient(0deg, rgba(0,0,0,.14) 0 1px, transparent 1px 3px);
+    box-shadow:inset 0 0 24px var(--lcd-glow), inset 0 2px 8px rgba(0,0,0,.6);
+    padding:14px; margin:12px 0; overflow-x:auto; white-space:pre-wrap;
+    overflow-wrap:break-word;
+    font-family:ui-monospace, "Cascadia Mono", Consolas, "Roboto Mono", monospace;
+    font-size:var(--mirror); font-weight:700; line-height:1.35;
+    text-shadow:0 0 8px var(--lcd-glow);
+  }
+  .lcd{ font-size:calc(var(--mirror) - 2px); line-height:1.45; }
+  .lcd .lcd-line{ white-space:pre; display:block; }
+  .lcd .lcd-big{ font-size:calc(var(--mirror) + 4px); }
+  .lcd .lcd-freq{ font-size:calc(var(--mirror) + 10px); letter-spacing:.04em; }
+  .lcd .lcd-chips{ font-size:calc(var(--mirror) - 6px); opacity:.9; }
+  .keypad{ display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; margin:12px 0; max-width:560px; }
+  .keypad button{ height:var(--key); font-size:calc(var(--btn) + 6px); border-radius:16px;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:0; line-height:1.1; padding:6px 4px; }
+  .keypad button .k-num{ font-size:calc(var(--btn) + 10px); font-weight:700; line-height:1; }
+  .keypad button .k-sub{ font-size:calc(var(--btn) - 8px); font-weight:700; letter-spacing:.04em; opacity:.85; }
+  .keypad button.soft{ height:52px; font-size:calc(var(--btn) - 2px); border-radius:10px;
+    background:var(--surface2); }
+  .keypad button.fn{ height:56px; font-size:calc(var(--btn) - 4px); border-radius:10px; }
+  .volrow{ display:flex; gap:12px; align-items:center; margin:10px 0; flex-wrap:wrap; }
+  .volrow span{ flex:0 0 240px; }
+  .volrow input[type="range"]{ flex:1; min-width:160px; height:48px; accent-color:var(--accent); }
+  .volrow .vbtn{ width:64px; height:64px; font-size:28px; }
+  .log{
+    border:2px solid var(--border); border-radius:14px; background:#000; color:#7dff9e;
+    font-family:ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size:16px; line-height:1.5; padding:10px 12px; margin:10px 0;
+    min-height:96px; max-height:180px; overflow-y:auto; white-space:pre-wrap;
+    overflow-wrap:break-word;
+  }
+  details{ border:2px solid var(--border); border-radius:14px; background:var(--surface); padding:12px 14px; margin:12px 0; }
+  summary{ cursor:pointer; font-weight:700; }
+  .note{ font-size:calc(var(--base) - 1px); color:var(--muted); }
+  .page-footer{ margin-top:28px; padding-top:16px; border-top:1px solid var(--border); text-align:center; font-size:calc(var(--base) - 1px); color:var(--muted); }
+  .page-footer a{ color:var(--accent); }
+  .sr{ position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="device">
+  <div class="title-row">
+  <h1>SDS200 <span class="brand">Network Remote</span></h1>
+  <div class="status bad" id="status" role="status">Bridge not connected.</div>
+  </div>
+  <p class="note">SDS200 only, over your home network, with live audio in this page. This page talks to a small bridge program on your computer, and the bridge talks to the radio over its Ethernet port. Run the bridge first, then open this page from it.</p>
+  <div class="row">
+    <label for="hostInput">Scanner IP</label>
+    <input type="text" id="hostInput" placeholder="192.168.1.50" inputmode="decimal" autocomplete="off" aria-label="Scanner IP address">
+    <button id="btnConnect" type="button" class="primary">Connect to radio</button>
+    <button id="btnDiscover" type="button">Find my scanner</button>
+    <button id="btnDemo" type="button" aria-pressed="false">Demo mode</button>
+    <button id="btnDisconnect" type="button">Disconnect</button>
+  </div>
+
+  <h2 class="sr-desk">Radio screen</h2>
+  <div class="mirror lcd" id="lcdMirror" aria-label="Radio display, live mirror" tabindex="0">Radio screen will appear here.</div>
+  <p class="note" id="demoNote" hidden>Demo mode: this screen is simulated, not a real radio.</p>
+
+  <h2 class="sr-desk">Keypad</h2>
+  <div class="keypad" role="group" aria-label="Radio keypad">
+    <button type="button" data-code="A" data-label="System" class="soft" aria-label="System">SYSTEM</button>
+    <button type="button" data-code="B" data-label="Department" class="soft" aria-label="Department">DEPT</button>
+    <button type="button" data-code="C" data-label="Channel" class="soft" aria-label="Channel">CHANNEL</button>
+    <button type="button" data-code="M" data-label="Menu" aria-label="Menu">MENU</button>
+    <button type="button" data-code="&lt;" data-label="Left arrow" aria-label="Left arrow">&#8592;</button>
+    <button type="button" data-code="&gt;" data-label="Right arrow" aria-label="Right arrow">&#8594;</button>
+    <button type="button" data-code="1" data-label="Digit 1" aria-label="Digit 1, Search 1"><span class="k-num">1</span><span class="k-sub">SRCH1</span></button>
+    <button type="button" data-code="2" data-label="Digit 2" aria-label="Digit 2, Search 2"><span class="k-num">2</span><span class="k-sub">SRCH2</span></button>
+    <button type="button" data-code="3" data-label="Digit 3" aria-label="Digit 3, Search 3"><span class="k-num">3</span><span class="k-sub">SRCH3</span></button>
+    <button type="button" data-code="4" data-label="Digit 4" aria-label="Digit 4, Attenuator"><span class="k-num">4</span><span class="k-sub">ATT</span></button>
+    <button type="button" data-code="5" data-label="Digit 5" aria-label="Digit 5, Dimmer"><span class="k-num">5</span><span class="k-sub">DIM</span></button>
+    <button type="button" data-code="6" data-label="Digit 6" aria-label="Digit 6, Weather"><span class="k-num">6</span><span class="k-sub">WX</span></button>
+    <button type="button" data-code="7" data-label="Digit 7" aria-label="Digit 7, Intermediate frequency exchange"><span class="k-num">7</span><span class="k-sub">IFX</span></button>
+    <button type="button" data-code="8" data-label="Digit 8" aria-label="Digit 8, Reverse"><span class="k-num">8</span><span class="k-sub">REV</span></button>
+    <button type="button" data-code="9" data-label="Digit 9" aria-label="Digit 9, Display"><span class="k-num">9</span><span class="k-sub">DISP</span></button>
+    <button type="button" data-code="." data-label="Decimal point" aria-label="Decimal point, No, Priority"><span class="k-num">.</span><span class="k-sub">NO<br>PRI</span></button>
+    <button type="button" data-code="0" data-label="Digit 0" aria-label="Digit 0, Level"><span class="k-num">0</span><span class="k-sub">LVL</span></button>
+    <button type="button" data-code="E" data-label="Yes" aria-label="Yes, Quick search"><span class="k-num">E</span><span class="k-sub">YES<br>Q.SRCH</span></button>
+    <button type="button" data-code="L" data-label="Avoid" class="fn" aria-label="Avoid">AVOID</button>
+    <button type="button" data-code="Y" data-label="Replay" class="fn" aria-label="Replay">REPLAY</button>
+    <button type="button" data-code="Z" data-label="ZIP services" class="fn" aria-label="ZIP services"><span>ZIP</span><span class="k-sub">SERVICES</span></button>
+    <button type="button" data-code="F" data-label="Function" class="fn" aria-label="Function">FUNC</button>
+    <button type="button" data-code="^" data-label="Rotary push" class="fn" aria-label="Rotary push, volume and squelch">ROT</button>
+  </div>
+  <p class="note">Every key goes to the radio over your network through the bridge. There is no backlight key in the Uniden serial spec, so it is not mapped. Use the radio's own backlight button for now.</p>
+
+  <h2>Radio volume and squelch</h2>
+  <div class="volrow">
+    <button class="vbtn" type="button" id="volDown" aria-label="Volume down">-</button>
+    <label for="volSlider" class="sr">Volume</label>
+    <input type="range" id="volSlider" min="0" max="29" step="1" value="10" aria-label="Volume level">
+    <button class="vbtn" type="button" id="volUp" aria-label="Volume up">+</button>
+    <span id="volVal" aria-live="polite">Volume 10</span>
+  </div>
+  <div class="volrow">
+    <button class="vbtn" type="button" id="sqlDown" aria-label="Squelch down">-</button>
+    <label for="sqlSlider" class="sr">Squelch</label>
+    <input type="range" id="sqlSlider" min="0" max="19" step="1" value="2" aria-label="Squelch level">
+    <button class="vbtn" type="button" id="sqlUp" aria-label="Squelch up">+</button>
+    <span id="sqlVal" aria-live="polite">Squelch 2</span>
+  </div>
+
+  <h2>Listen live</h2>
+  <div class="row">
+    <button id="btnListen" type="button" class="primary" aria-pressed="false">Listen</button>
+    <button id="btnRecord" type="button" aria-pressed="false">Record</button>
+    <span id="recStatus" aria-live="polite">Not recording.</span>
+  </div>
+  <div class="volrow">
+    <button class="vbtn" type="button" id="listenDown" aria-label="Listen volume down">-</button>
+    <label for="listenSlider" class="sr">Listen volume</label>
+    <input type="range" id="listenSlider" min="0" max="100" step="1" value="80" aria-label="Listen volume">
+    <button class="vbtn" type="button" id="listenUp" aria-label="Listen volume up">+</button>
+    <span id="listenVal" aria-live="polite">Listen volume 80</span>
+  </div>
+  <p class="note">Listen plays the radio's audio through this page. The radio streams 8 kHz mono audio, telephone quality, that is what the radio sends. Record saves what you hear as a WAV file on your computer.</p>
+
+  <h2>Messages</h2>
+  <div class="log" id="log" aria-live="polite"></div>
+
+  <details>
+    <summary>How to connect</summary>
+    <p>First, run the bridge on a computer on the same network as the radio. Open a terminal in the sds200-network-remote folder and run the commands in the README. Then open http://localhost:8765 in Chrome, Edge, or Opera on that same computer.</p>
+    <p>Then type the radio's IP address in the Scanner IP box and click Connect to radio. If you do not know the address, click Find my scanner and the bridge will look for it on your network. The radio and the computer must be on the same network, and the radio's Ethernet port must be plugged in.</p>
+    <p>Click Listen to hear the radio through this page. Click Record to save what you hear as a WAV file.</p>
+  </details>
+  <details>
+    <summary>Honest limits</summary>
+    <p>SDS200 only. The SDS100 has no Ethernet port and no network audio, so this remote cannot work with it. For the SDS100, use the USB remote instead.</p>
+    <p>A bridge program is required. A browser page cannot talk raw UDP or RTSP, so the bridge on your computer does the network talking and this page talks to the bridge.</p>
+    <p>Keep it on a trusted home network. The radio's network protocol has no password and no encryption, so never expose UDP port 50536 to the internet, and never run the bridge on a public network.</p>
+    <p>Audio is 8 kHz mono, telephone quality. That is what the radio streams, so music and voices will sound like a phone call, not like a podcast.</p>
+    <p>Live testing on a real SDS200 is still owed. The control and audio code comes from the sds200 library, which is hardware-validated, but this bridge and page have not been tested on a real radio yet.</p>
+  </details>
+  <footer class="page-footer">
+    <a href="https://www.boyandascanner.com/remote/">SDS150 remote</a>
+    <span aria-hidden="true"> | </span>
+    <a href="https://www.boyandascanner.com/remote-sds100-sds200/">USB remote</a>
+    <span aria-hidden="true"> | </span>
+    <a href="https://buymeacoffee.com/boyandascanner">Buy me a coffee</a>
+  </footer>
+  </div>
+</div>
+<script>
+"use strict";
+/* SDS200 Network Remote.
+   Transport: this page talks to bridge.py over a WebSocket on the same
+   host and port that served the page. The bridge talks to the radio
+   over its Ethernet port using the sds200 library: UDP control on port
+   50536 and RTSP audio on port 554. Key codes are the capture-proven
+   set from the SDS200 V1.02 spec and the SDS150 PacketLogger capture:
+   SYSTEM=A, DEPT=B, CHANNEL=C, REPLAY=Y, ZIP=Z, FUNCTION=F, ROTARY
+   PUSH=^, MENU=M, E, digits 0-9, decimal point, AVOID=L, and the
+   rotary left and right arrows. There is no SCAN or HOLD key in the
+   spec's front-panel inventory, so this page has no Scan or Hold
+   buttons. V is the volume knob push and Q is the squelch knob push,
+   not level setters, so they are never sent. Never use SYS=S,
+   DEPT=D, or AVOID=A: those were early guesses and they are wrong.
+   Audio: the bridge decodes the radio's PCMU stream to 16-bit PCM
+   at 8 kHz mono and sends it here as binary WebSocket frames. */
+function $(id){ return document.getElementById(id); }
+
+/* SDS200 panel is 480x320, so 30 columns at the 16 pixel character
+   cell, same as the SDS150. */
+var COLS = 30;
+var AUDIO_RATE = 8000;
+
+/* Parse the SDS status snapshot (the STS reply) into screen fields.
+   Copied from the USB remote, which copied it from ScanPilot Live
+   Control. The reply is a comma-separated dump of the radio's own
+   display lines plus labeled values. */
+var EMPTY_STS = { lines: [], freq: "", mode: "", nac: "", rssi: "", batt: "", vol: null, sql: null };
+function parseSts(raw){
+  var clean = function(t){
+    return t.replace(/[�\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim();
+  };
+  var freqM = raw.match(/(\d{2,3}\.\d{3,6})\s*MHz/);
+  var nacM = raw.match(/NAC:\s*([0-9A-Fa-f]+h?)/i);
+  var rssiM = raw.match(/RSSI:\s*(-?\d+)\s*dBm/i);
+  var battM = raw.match(/Batt:\s*([\d.]+)\s*V/i);
+  var volM = raw.match(/VOL:\s*(\d+)/);
+  var sqlM = raw.match(/SQL:\s*(\d+)/);
+  var modeM = raw.match(/\b(P25|DMR|NXDN|NFM|FM|AM)\b/);
+  var skip = function(t){
+    return !t || t === "STS" || /^[01]{8,}$/.test(t) || /^[0-9]+$/.test(t) || t === "OFF" ||
+      /^(F0|S0|D0):/.test(t) || /^(Sys ID|UID)/.test(t) || t.indexOf("SYSTEM DEPT CHANNEL") >= 0 ||
+      t.indexOf("********") >= 0 || /Batt:|RSSI:|VOL:|SQL:|NAC:/.test(t) ||
+      /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\d{2}\s+\d{2}:\d{2}/.test(t);
+  };
+  var lines = raw.split(",").map(clean).filter(function(t){ return !skip(t); });
+  return {
+    lines: lines,
+    freq: freqM ? parseFloat(freqM[1]).toFixed(4) : "",
+    mode: modeM ? modeM[1] : "",
+    nac: nacM ? nacM[1] : "",
+    rssi: rssiM ? rssiM[1] : "",
+    batt: battM ? battM[1] : "",
+    vol: volM ? parseInt(volM[1], 10) : null,
+    sql: sqlM ? parseInt(sqlM[1], 10) : null
+  };
+}
+
+/* Demo frames: canned STS replies in the real format, so the page can
+   be tried with no radio and no bridge. These are simulated screens
+   written for this demo, not captures from a real radio. They cycle
+   while Demo mode is on. */
+var DEMO_FRAMES = [
+  "STS,00000000000000000000,Washington County,00000000,ID Searching,00000000,St. George Simulcast,00000000,774.481250MHz,00000000,P25 NAC:FAh,00000000,Sys ID: 28h,00000000,RSSI: -62dBm,00000000,Batt: 4.18V,00000000,VOL: 10 SQL: 2,00000000",
+  "STS,00000000000000000000,Washington County,00000000,St. George Simulcast,00000000,774.481250MHz,00000000,TGID:7425,00000000,St. George Fire 1,00000000,RSSI: -58dBm,00000000,Batt: 4.18V,00000000,VOL: 10 SQL: 2,00000000",
+  "STS,00000000000000000000,Washington County,00000000,154.1600MHz FM,00000000,St. George FD 1,00000000,RSSI: -71dBm,00000000,Batt: 4.15V,00000000,VOL: 10 SQL: 2,00000000"
+];
+
+/* ---- state ---- */
+var S = {
+  bridge: false, connected: false, demo: false,
+  host: "", model: "", firmware: "", vol: 10, sql: 2,
+  sts: EMPTY_STS, listening: false, recording: false,
+  sliderTouched: 0, demoTimer: null, demoIdx: 0
+};
+var ws = null;
+var audioCtx = null, audioGain = null, nextPlayTime = 0;
+var recordChunks = [], recordStart = null;
+
+function setStatus(msg, ok){
+  var el = $("status");
+  el.textContent = msg;
+  el.className = "status " + (ok ? "ok" : "bad");
+}
+function logLine(msg){
+  var el = $("log");
+  var lines = el.textContent ? el.textContent.split("\n") : [];
+  lines.push(msg);
+  if (lines.length > 8) lines = lines.slice(lines.length - 8);
+  el.textContent = lines.join("\n");
+  el.scrollTop = el.scrollHeight;
+}
+function esc(s){
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function wrapLine(text, cols){
+  var out = [];
+  var t = String(text);
+  while (t.length > cols) { out.push(t.slice(0, cols)); t = t.slice(cols); }
+  out.push(t);
+  return out;
+}
+
+/* Mirror rendering. Header and status lines are picked by index, not
+   by value, the same rule the USB remote uses: the status line is the
+   first line mentioning search, scan, hold, or lockout, else the last
+   line. The header is the other top line. */
+function renderMirror(){
+  var el = $("lcdMirror");
+  if (!S.connected && !S.demo) {
+    el.textContent = "Radio screen will appear here.";
+    return;
+  }
+  var lines = S.sts.lines.slice();
+  var statusIdx = -1;
+  for (var i = 0; i < lines.length; i++) {
+    if (/search|scan|hold|lockout/i.test(lines[i])) { statusIdx = i; break; }
+  }
+  if (statusIdx < 0) statusIdx = lines.length - 1;
+  var statusLine = lines[statusIdx] || "";
+  var headerIdx = lines.length > 1 && 1 !== statusIdx ? 1 : (0 !== statusIdx ? 0 : -1);
+  var headerLine = headerIdx >= 0 ? (lines[headerIdx] || "") : "";
+  var subLines = [];
+  for (var j = 0; j < lines.length; j++) {
+    if (j !== statusIdx && j !== headerIdx) subLines.push(lines[j]);
+  }
+  subLines = subLines.slice(0, 2);
+  var html = "";
+  var headerText = headerLine + (S.sts.mode ? "  " + S.sts.mode : "");
+  wrapLine(headerText, COLS).forEach(function(l){
+    html += '<span class="lcd-line">' + esc(l) + "</span>";
+  });
+  wrapLine(statusLine, COLS).forEach(function(l){
+    html += '<span class="lcd-line lcd-big">' + esc(l) + "</span>";
+  });
+  subLines.forEach(function(l){
+    wrapLine(l, COLS).forEach(function(w){
+      html += '<span class="lcd-line">' + esc(w) + "</span>";
+    });
+  });
+  if (S.sts.freq) {
+    html += '<span class="lcd-line lcd-freq">' + esc(S.sts.freq) + "</span>";
+  }
+  var chips = [];
+  if (S.sts.nac) chips.push("NAC " + S.sts.nac);
+  if (S.sts.rssi) chips.push("SIGNAL " + S.sts.rssi + " dBm");
+  if (S.sts.batt) chips.push(S.sts.batt + "V");
+  if (chips.length) {
+    html += '<span class="lcd-line lcd-chips">' + esc(chips.join("   ")) + "</span>";
+  }
+  el.innerHTML = html;
+}
+
+function setVolLabel(v){ $("volSlider").value = v; $("volVal").textContent = "Volume " + v; }
+function setSqlLabel(v){ $("sqlSlider").value = v; $("sqlVal").textContent = "Squelch " + v; }
+function setListenLabel(v){ $("listenSlider").value = v; $("listenVal").textContent = "Listen volume " + v; }
+
+/* ---- bridge WebSocket ---- */
+function wsUrl(){
+  var proto = location.protocol === "https:" ? "wss://" : "ws://";
+  return proto + location.host + "/ws";
+}
+function send(obj){
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+}
+function connectBridge(){
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+  try {
+    ws = new WebSocket(wsUrl());
+  } catch (e) {
+    setStatus("Could not reach the bridge. Is bridge.py running?", false);
+    return;
+  }
+  ws.binaryType = "arraybuffer";
+  ws.onopen = function(){
+    S.bridge = true;
+    setStatus("Bridge connected. Enter the scanner IP and connect.", true);
+    logLine("Bridge connected.");
+    send({ type: "hello" });
+  };
+  ws.onclose = function(){
+    S.bridge = false;
+    if (S.listening) stopListenUi();
+    if (S.connected) { S.connected = false; S.sts = EMPTY_STS; renderMirror(); }
+    setStatus("Bridge not connected.", false);
+    logLine("Bridge disconnected. Start bridge.py and reload this page.");
+  };
+  ws.onerror = function(){
+    setStatus("Could not reach the bridge. Is bridge.py running?", false);
+  };
+  ws.onmessage = function(ev){
+    if (ev.data instanceof ArrayBuffer) {
+      playPcm(ev.data);
+      return;
+    }
+    var msg;
+    try { msg = JSON.parse(ev.data); } catch (e) { return; }
+    handleMessage(msg);
+  };
+}
+function handleMessage(msg){
+  if (msg.type === "state") {
+    applyState(msg);
+  } else if (msg.type === "connected") {
+    S.connected = true;
+    S.host = msg.host || "";
+    S.model = msg.model || "";
+    S.firmware = msg.firmware || "";
+    if (typeof msg.vol === "number") { S.vol = msg.vol; setVolLabel(msg.vol); }
+    if (typeof msg.sql === "number") { S.sql = msg.sql; setSqlLabel(msg.sql); }
+    setStatus("Connected: " + (S.model || "SDS200") + ".", true);
+    logLine("Connected: " + S.model + " firmware " + S.firmware);
+  } else if (msg.type === "disconnected") {
+    if (S.listening) stopListenUi();
+    S.connected = false;
+    S.sts = EMPTY_STS;
+    setStatus("Not connected.", false);
+    renderMirror();
+  } else if (msg.type === "sts") {
+    var p = parseSts(msg.raw || "");
+    S.sts = p;
+    renderMirror();
+    if (Date.now() - S.sliderTouched > 2500) {
+      if (p.vol !== null) { S.vol = p.vol; setVolLabel(p.vol); }
+      if (p.sql !== null) { S.sql = p.sql; setSqlLabel(p.sql); }
+    }
+  } else if (msg.type === "listening") {
+    if (msg.on) { setListenUi(true); logLine("Listening."); }
+    else { stopListenUi(); logLine("Audio stopped."); }
+  } else if (msg.type === "discovered") {
+    var list = msg.scanners || [];
+    if (!list.length) { logLine("Discovery found no scanner on this network."); return; }
+    list.forEach(function(s){
+      logLine("Found " + s.model + " at " + s.host + " (" + s.latency_ms + " ms).");
+    });
+    $("hostInput").value = list[0].host;
+    if (list.length === 1) logLine("Scanner IP filled in. Click Connect to radio.");
+  } else if (msg.type === "log") {
+    logLine(msg.line || "");
+  } else if (msg.type === "error") {
+    setStatus(msg.message || "Error.", false);
+    logLine("Error: " + (msg.message || ""));
+  }
+}
+function applyState(st){
+  S.connected = !!st.connected;
+  S.host = st.host || "";
+  S.model = st.model || "";
+  S.firmware = st.firmware || "";
+  if (typeof st.vol === "number") { S.vol = st.vol; setVolLabel(st.vol); }
+  if (typeof st.sql === "number") { S.sql = st.sql; setSqlLabel(st.sql); }
+  if (S.host) $("hostInput").value = S.host;
+  if (S.connected) {
+    setStatus("Connected: " + (S.model || "SDS200") + ".", true);
+  } else if (S.bridge) {
+    setStatus("Bridge connected. Enter the scanner IP and connect.", true);
+  }
+  if (st.listening) setListenUi(true);
+  renderMirror();
+}
+
+/* ---- radio actions ---- */
+function connectRadio(){
+  if (S.demo) stopDemo();
+  if (!S.bridge) { setStatus("Bridge not connected. Start bridge.py and reload.", false); return; }
+  var host = $("hostInput").value.trim();
+  if (!host) { setStatus("Enter the scanner IP address first.", false); return; }
+  setStatus("Connecting to " + host + "...", false);
+  send({ type: "connect", host: host });
+}
+function disconnectRadio(){
+  if (S.demo) stopDemo();
+  if (S.listening) send({ type: "listen", on: false });
+  send({ type: "disconnect" });
+}
+function sendKey(code){
+  if (!S.connected && !S.demo) {
+    setStatus("Connect to the radio first, or use Demo mode.", false);
+    return;
+  }
+  if (S.demo) { demoKey(code); return; }
+  send({ type: "key", code: code });
+}
+var KEY_LABELS = {
+  A: "System", B: "Department", C: "Channel", M: "Menu", E: "Yes",
+  "<": "Left arrow", ">": "Right arrow", ".": "Decimal point",
+  L: "Avoid", Y: "Replay", Z: "ZIP services",
+  F: "Function", "^": "Rotary push"
+};
+function demoKey(code){
+  var label = KEY_LABELS[code] || ("Digit " + code);
+  logLine("Demo: " + label + " pressed.");
+}
+document.querySelectorAll(".keypad button").forEach(function(b){
+  b.addEventListener("click", function(){
+    sendKey(b.getAttribute("data-code"));
+  });
+});
+
+/* ---- demo mode ---- */
+function startDemo(){
+  if (S.connected) { setStatus("Disconnect from the radio first, then use Demo mode.", false); return; }
+  S.demo = true;
+  S.demoIdx = 0;
+  S.sts = parseSts(DEMO_FRAMES[0]);
+  S.vol = S.sts.vol !== null ? S.sts.vol : 10;
+  S.sql = S.sts.sql !== null ? S.sts.sql : 2;
+  setVolLabel(S.vol);
+  setSqlLabel(S.sql);
+  $("demoNote").hidden = false;
+  $("btnDemo").setAttribute("aria-pressed", "true");
+  setStatus("Demo mode: simulated screen for the SDS200.", true);
+  logLine("Demo mode on. Simulated screens, not a real radio.");
+  renderMirror();
+  S.demoTimer = setInterval(function(){
+    S.demoIdx = (S.demoIdx + 1) % DEMO_FRAMES.length;
+    S.sts = parseSts(DEMO_FRAMES[S.demoIdx]);
+    if (S.sts.vol !== null) { S.vol = S.sts.vol; setVolLabel(S.vol); }
+    if (S.sts.sql !== null) { S.sql = S.sts.sql; setSqlLabel(S.sql); }
+    renderMirror();
+  }, 2500);
+}
+function stopDemo(){
+  if (S.demoTimer) { clearInterval(S.demoTimer); S.demoTimer = null; }
+  S.demo = false;
+  $("demoNote").hidden = true;
+  $("btnDemo").setAttribute("aria-pressed", "false");
+  if (!S.connected) { S.sts = EMPTY_STS; renderMirror(); }
+}
+
+/* ---- volume and squelch ----
+   The slider sends on release, and the STS poll keeps the slider
+   honest about the radio's real level. In demo mode the slider just
+   sets the demo level. */
+function sendVol(v){
+  v = Math.max(0, Math.min(29, v));
+  S.vol = v;
+  setVolLabel(v);
+  if (S.demo) { logLine("Demo: volume set to " + v + "."); return; }
+  if (!S.connected) return;
+  send({ type: "vol", value: v });
+}
+function sendSql(v){
+  v = Math.max(0, Math.min(19, v));
+  S.sql = v;
+  setSqlLabel(v);
+  if (S.demo) { logLine("Demo: squelch set to " + v + "."); return; }
+  if (!S.connected) return;
+  send({ type: "sql", value: v });
+}
+$("volSlider").addEventListener("input", function(){
+  S.sliderTouched = Date.now();
+  setVolLabel(+$("volSlider").value);
+});
+$("volSlider").addEventListener("change", function(){
+  S.sliderTouched = Date.now();
+  sendVol(+$("volSlider").value);
+});
+$("sqlSlider").addEventListener("input", function(){
+  S.sliderTouched = Date.now();
+  setSqlLabel(+$("sqlSlider").value);
+});
+$("sqlSlider").addEventListener("change", function(){
+  S.sliderTouched = Date.now();
+  sendSql(+$("sqlSlider").value);
+});
+$("volDown").addEventListener("click", function(){
+  if (!S.connected && !S.demo) { setStatus("Connect to the radio first, or use Demo mode.", false); return; }
+  sendVol(S.vol - 1);
+});
+$("volUp").addEventListener("click", function(){
+  if (!S.connected && !S.demo) { setStatus("Connect to the radio first, or use Demo mode.", false); return; }
+  sendVol(S.vol + 1);
+});
+$("sqlDown").addEventListener("click", function(){
+  if (!S.connected && !S.demo) { setStatus("Connect to the radio first, or use Demo mode.", false); return; }
+  sendSql(S.sql - 1);
+});
+$("sqlUp").addEventListener("click", function(){
+  if (!S.connected && !S.demo) { setStatus("Connect to the radio first, or use Demo mode.", false); return; }
+  sendSql(S.sql + 1);
+});
+
+/* ---- live audio ----
+   The bridge sends 16-bit PCM at 8 kHz mono as binary frames. Each
+   frame is scheduled right after the last one, so playback stays
+   gapless. If the schedule falls too far behind or ahead, it resets
+   to just ahead of now. Recording keeps the same PCM chunks and
+   downloads them as one WAV file. */
+function ensureAudio(){
+  if (!audioCtx) {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AC({ sampleRate: AUDIO_RATE });
+    audioGain = audioCtx.createGain();
+    audioGain.gain.value = (+$("listenSlider").value) / 100;
+    audioGain.connect(audioCtx.destination);
+    nextPlayTime = 0;
+  }
+  if (audioCtx.state === "suspended") audioCtx.resume();
+}
+function playPcm(buf){
+  if (!S.listening) return;
+  ensureAudio();
+  var samples = new Int16Array(buf);
+  if (!samples.length) return;
+  var audioBuf = audioCtx.createBuffer(1, samples.length, AUDIO_RATE);
+  var ch = audioBuf.getChannelData(0);
+  for (var i = 0; i < samples.length; i++) ch[i] = samples[i] / 32768;
+  var src = audioCtx.createBufferSource();
+  src.buffer = audioBuf;
+  src.connect(audioGain);
+  var now = audioCtx.currentTime;
+  if (nextPlayTime < now + 0.03 || nextPlayTime > now + 0.6) nextPlayTime = now + 0.03;
+  src.start(nextPlayTime);
+  nextPlayTime += samples.length / AUDIO_RATE;
+  if (S.recording) recordChunks.push(new Int16Array(samples));
+}
+function setListenUi(on){
+  S.listening = on;
+  var btn = $("btnListen");
+  btn.setAttribute("aria-pressed", on ? "true" : "false");
+  btn.textContent = on ? "Stop listening" : "Listen";
+  if (on) ensureAudio();
+}
+function stopListenUi(){
+  setListenUi(false);
+}
+function toggleListen(){
+  if (!S.connected && !S.demo) { setStatus("Connect to the radio first.", false); return; }
+  if (S.demo) {
+    if (S.listening) { stopListenUi(); logLine("Demo: listening stopped."); }
+    else { setListenUi(true); logLine("Demo: listening. No real audio in demo mode."); }
+    return;
+  }
+  if (S.listening) { send({ type: "listen", on: false }); }
+  else { ensureAudio(); send({ type: "listen", on: true }); }
+}
+$("btnListen").addEventListener("click", toggleListen);
+$("listenSlider").addEventListener("input", function(){
+  setListenLabel(+$("listenSlider").value);
+  if (audioGain) audioGain.gain.value = (+$("listenSlider").value) / 100;
+});
+$("listenDown").addEventListener("click", function(){
+  var v = Math.max(0, +$("listenSlider").value - 10);
+  setListenLabel(v);
+  if (audioGain) audioGain.gain.value = v / 100;
+});
+$("listenUp").addEventListener("click", function(){
+  var v = Math.min(100, +$("listenSlider").value + 10);
+  setListenLabel(v);
+  if (audioGain) audioGain.gain.value = v / 100;
+});
+
+/* ---- recording: WAV download of the PCM heard ---- */
+function toggleRecord(){
+  if (S.recording) {
+    S.recording = false;
+    $("btnRecord").setAttribute("aria-pressed", "false");
+    $("btnRecord").textContent = "Record";
+    finishRecording();
+    return;
+  }
+  if (!S.listening) { setStatus("Click Listen first, then Record.", false); return; }
+  recordChunks = [];
+  recordStart = new Date();
+  S.recording = true;
+  $("btnRecord").setAttribute("aria-pressed", "true");
+  $("btnRecord").textContent = "Stop recording";
+  $("recStatus").textContent = "Recording...";
+  logLine("Recording started.");
+}
+function finishRecording(){
+  var total = 0;
+  recordChunks.forEach(function(c){ total += c.length; });
+  if (!total) { $("recStatus").textContent = "Not recording."; return; }
+  var pcm = new Int16Array(total);
+  var offset = 0;
+  recordChunks.forEach(function(c){ pcm.set(c, offset); offset += c.length; });
+  recordChunks = [];
+  var seconds = (total / AUDIO_RATE).toFixed(1);
+  var blob = new Blob([wavBytes(pcm)], { type: "audio/wav" });
+  var a = document.createElement("a");
+  var d = recordStart || new Date();
+  var pad = function(n){ return (n < 10 ? "0" : "") + n; };
+  var name = "sds200-recording-" + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) +
+    "-" + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()) + ".wav";
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  $("recStatus").textContent = "Saved " + name + " (" + seconds + " seconds).";
+  logLine("Recording saved: " + name + " (" + seconds + " seconds).");
+}
+function wavBytes(pcm){
+  var dataBytes = pcm.length * 2;
+  var buf = new ArrayBuffer(44 + dataBytes);
+  var v = new DataView(buf);
+  var writeStr = function(off, s){ for (var i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); };
+  writeStr(0, "RIFF");
+  v.setUint32(4, 36 + dataBytes, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, AUDIO_RATE, true);
+  v.setUint32(28, AUDIO_RATE * 2, true);
+  v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true);
+  writeStr(36, "data");
+  v.setUint32(40, dataBytes, true);
+  for (var i = 0; i < pcm.length; i++) v.setInt16(44 + i * 2, pcm[i], true);
+  return buf;
+}
+$("btnRecord").addEventListener("click", toggleRecord);
+
+/* ---- buttons ---- */
+$("btnConnect").addEventListener("click", connectRadio);
+$("btnDiscover").addEventListener("click", function(){
+  if (!S.bridge) { setStatus("Bridge not connected. Start bridge.py and reload.", false); return; }
+  logLine("Looking for the scanner on this network...");
+  send({ type: "discover" });
+});
+$("btnDisconnect").addEventListener("click", disconnectRadio);
+$("btnDemo").addEventListener("click", function(){
+  if (S.demo) { stopDemo(); setStatus(S.bridge ? "Bridge connected. Enter the scanner IP and connect." : "Bridge not connected.", S.bridge); }
+  else startDemo();
+});
+$("hostInput").addEventListener("keydown", function(ev){
+  if (ev.key === "Enter") connectRadio();
+});
+
+/* ---- init ---- */
+setListenLabel(80);
+connectBridge();
+renderMirror();
+</script>
+</body>
+</html>
